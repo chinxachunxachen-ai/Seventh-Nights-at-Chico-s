@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <title>Seven Nights at Chico's</title>
+    <style>
+        body { margin: 0; background: #000; color: white; font-family: 'Courier New', monospace; overflow: hidden; user-select: none; }
+        #game-container { position: relative; width: 1024px; height: 576px; margin: 20px auto; background: #111; border: 4px solid #333; }
+        .screen { display: none; width: 100%; height: 100%; position: absolute; }
+        
+        /* Menu */
+        #menu { display: block; text-align: center; }
+        .title { font-size: 70px; margin-top: 100px; color: red; font-weight: bold; letter-spacing: 10px; }
+        .btn { cursor: pointer; font-size: 30px; margin: 20px; color: #aaa; }
+        .btn:hover { color: white; }
+
+        /* História */
+        #history { background: #050505; padding: 50px; text-align: center; font-size: 22px; }
+
+        /* Escritório */
+        #office { background: #222; }
+        #light-effect { position: absolute; width: 100%; height: 100%; background: rgba(255, 255, 200, 0.2); display: none; pointer-events: none; }
+        #desk { position: absolute; bottom: 0; width: 100%; height: 120px; background: #444; text-align: center; border-top: 4px solid #222; }
+        #btn-light { width: 180px; height: 50px; background: #666; margin: 10px auto; cursor: pointer; border: 3px solid #111; line-height: 50px; }
+        #btn-door { position: absolute; left: 20px; bottom: 140px; padding: 15px; background: darkred; cursor: pointer; border: 2px solid white; }
+        
+        /* Monitor */
+        #btn-monitor { position: absolute; bottom: 20px; right: 20px; padding: 10px 40px; background: blue; cursor: pointer; z-index: 50; }
+        #monitor { background: #000; z-index: 100; }
+        .cam-btn { padding: 10px; background: #333; margin: 5px; cursor: pointer; border: 1px solid white; display: inline-block; }
+        #johnny-btn { background: red; padding: 15px; display: none; cursor: pointer; margin-top: 20px; }
+
+        /* HUD */
+        #hud { position: absolute; top: 10px; width: 100%; display: flex; justify-content: space-between; padding: 0 30px; box-sizing: border-box; font-size: 20px; text-shadow: 2px 2px black; }
+
+        /* Jumpscare */
+        #jumpscare-overlay { display: none; position: absolute; top:0; left:0; width:100%; height:100%; background: black; z-index: 1000; }
+        #jumpscare-img { width:100%; height:100%; object-fit: contain; }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <div id="menu" class="screen">
+        <div class="title">S N A T C</div>
+        <div class="btn" onclick="startHistory()">PLAY</div>
+        <div class="btn" onclick="loadSave()">CONTINUE</div>
+    </div>
+
+    <div id="history" class="screen">
+        <h2 style="color: red;">PIZZARIA DO CHICO É FECHADA</h2>
+        <p>Você é um policial que tem que garantir se tudo está certo...</p>
+        <p>Encontre os 2 corpos que sumiram no palco do Johnny.</p>
+        <p>Entenda o que deu errado.</p>
+        <br><br>
+        <p id="history-timer" style="color: yellow;">Aguarde 20 segundos...</p>
+    </div>
+
+    <div id="office" class="screen">
+        <div id="hud">
+            <div>NOITE: <span id="night-display">1</span></div>
+            <div>HORA: <span id="clock">0</span> AM</div>
+            <div>PÃES: <span id="bread-count">3</span></div>
+        </div>
+        <div id="light-effect"></div>
+        <div id="btn-door" onclick="toggleDoor()">PORTA: ABERTA</div>
+        <div id="desk">
+            <div id="btn-light" onmousedown="handleLight(true)" onmouseup="handleLight(false)">LUZ (MESA)</div>
+        </div>
+        <div id="btn-monitor" onclick="toggleMonitor(true)">ABRIR MONITOR</div>
+    </div>
+
+    <div id="monitor" class="screen">
+        <div style="text-align: center; padding: 20px;">
+            <h2 id="cam-name">CÂMERA A1</h2>
+            <div id="cam-view" style="width: 80%; height: 300px; background: #222; margin: auto; border: 5px solid #444;">
+                <p id="johnny-status" style="margin-top: 100px;">Cortina Fechada</p>
+                <div id="johnny-btn" onclick="closeCurtain()">FECHAR CORTINA</div>
+            </div>
+            <div style="margin-top: 20px;">
+                <div class="cam-btn" onclick="changeCam('A1')">A1</div>
+                <div class="cam-btn" onclick="changeCam('B2')">B2</div>
+                <div class="cam-btn" onclick="changeCam('C4')">C4</div>
+                <div class="cam-btn" onclick="changeCam('A3')">A3</div>
+                <div class="cam-btn" onclick="changeCam('D1')">D1</div>
+                <div class="cam-btn" onclick="changeCam('D2')">D2</div>
+            </div>
+        </div>
+        <div id="btn-monitor" style="background: red;" onclick="toggleMonitor(false)">FECHAR MONITOR</div>
+    </div>
+
+    <div id="jumpscare-overlay">
+        <img id="jumpscare-img" src="">
+    </div>
+</div>
+
+<script>
+    // --- CONFIGURAÇÕES E SONS ---
+    const somMetal = new Audio('metal.mp3'); // Barulho discreto da ventilação
+    const somSusto = new Audio('jumpscare.mp3');
+    const somPao = new Audio('comer_pao.mp3');
+    const somPorta = new Audio('batida_porta.mp3');
+    const somDow = new Audio('latido.mp3');
+
+    let currentNight = 1;
+    let hour = 0;
+    let breadCount = 3;
+    let doorClosed = false;
+    let lightFlashes = 0;
+    let isMonitorOpen = false;
+    
+    // IA Níveis (Noite 1)
+    let ia = { chico: 2, juca: 0, johnny: 3 };
+
+    // Estados dos Inimigos
+    let chicoInVent = false;
+    let jucaAtDoor = false;
+    let johnnyOpen = false;
+    let dowActive = false;
+
+    function showScreen(id) {
+        document.querySelectorAll('.screen').forEach(s => s.style.display = 'none');
+        document.getElementById(id).style.display = 'block';
+    }
+
+    // --- INÍCIO ---
+    function startHistory() {
+        showScreen('history');
+        let time = 20;
+        const timer = setInterval(() => {
+            time--;
+            document.getElementById('history-timer').innerText = `Iniciando em ${time}s...`;
+            if (time <= 0) { clearInterval(timer); startGame(); }
+        }, 1000);
+    }
+
+    function startGame() {
+        showScreen('office');
+        // Loop do Relógio: 2 min real = 1h jogo (120000ms)
+        const clockInterval = setInterval(() => {
+            hour++;
+            document.getElementById('clock').innerText = hour;
+            if (hour === 4) triggerDow();
+            if (hour === 6) { clearInterval(clockInterval); alert("6 AM - VOCÊ VENCEU!"); location.reload(); }
+        }, 120000);
+
+        runIA();
+    }
+
+    // --- INTELIGÊNCIA ARTIFICIAL ---
+    function runIA() {
+        // Chico (Ventilação)
+        setInterval(() => {
+            if (!chicoInVent && Math.random() * 20 < ia.chico) {
+                chicoInVent = true;
+                // 3 Barulhos de metal discretos
+                setTimeout(() => somMetal.play(), 500);
+                setTimeout(() => somMetal.play(), 1200);
+                setTimeout(() => somMetal.play(), 2000);
+                console.log("Chico entrou na tubulação...");
+            }
+        }, 8000);
+
+        // Juca (Porta)
+        setInterval(() => {
+            if (!jucaAtDoor && currentNight > 1 && Math.random() * 20 < ia.juca) {
+                jucaAtDoor = true;
+                checarAtaqueJuca();
+            }
+        }, 10000);
+
+        // Johnny (Cortina)
+        setInterval(() => {
+            if (!johnnyOpen && Math.random() * 20 < ia.johnny) {
+                openCurtain();
+            }
+        }, 15000);
+    }
+
+    // --- MECÂNICAS ---
+    function handleLight(on) {
+        if (dowActive) triggerJumpscare('Dow');
+        const effect = document.getElementById('light-effect');
+        if (on) {
+            effect.style.display = 'block';
+            lightFlashes++;
+            if (chicoInVent && lightFlashes >= 2) {
+                chicoInVent = false;
+                lightFlashes = 0;
+                console.log("Chico saiu!");
+            }
+        } else {
+            effect.style.display = 'none';
+        }
+    }
+
+    function toggleDoor() {
+        if (dowActive) triggerJumpscare('Dow');
+        doorClosed = !doorClosed;
+        const btn = document.getElementById('btn-door');
+        btn.innerText = doorClosed ? "PORTA: FECHADA" : "PORTA: ABERTA";
+        btn.style.background = doorClosed ? "green" : "darkred";
+    }
+
+    function checarAtaqueJuca() {
+        setTimeout(() => {
+            if (jucaAtDoor) {
+                if (doorClosed) {
+                    somPorta.play();
+                    jucaAtDoor = false;
+                } else if (breadCount > 0) {
+                    breadCount--;
+                    document.getElementById('bread-count').innerText = breadCount;
+                    somPao.play();
+                    jucaAtDoor = false;
+                    alert("Juca comeu um pão e saiu!");
+                } else {
+                    triggerJumpscare('Juca');
+                }
+            }
+        }, 7000);
+    }
+
+    function openCurtain() {
+        johnnyOpen = true;
+        if (isMonitorOpen && document.getElementById('cam-name').innerText === "CÂMERA A1") {
+            document.getElementById('johnny-status').innerText = "!!! CORTINA ABERTA !!!";
+            document.getElementById('johnny-btn').style.display = 'block';
+        }
+        setTimeout(() => { if (johnnyOpen) triggerJumpscare('Johnny'); }, 10000);
+    }
+
+    function closeCurtain() {
+        johnnyOpen = false;
+        document.getElementById('johnny-status').innerText = "Cortina Fechada";
+        document.getElementById('johnny-btn').style.display = 'none';
+    }
+
+    function triggerDow() {
+        dowActive = true;
+        somDow.play();
+        setTimeout(() => { dowActive = false; }, 8000); // 8 seg de perigo
+    }
+
+    function toggleMonitor(open) {
+        if (dowActive) triggerJumpscare('Dow');
+        isMonitorOpen = open;
+        showScreen(open ? 'monitor' : 'office');
+    }
+
+    function changeCam(name) {
+        document.getElementById('cam-name').innerText = "CÂMERA " + name;
+        const status = document.getElementById('johnny-status');
+        const btn = document.getElementById('johnny-btn');
+        if (name === 'A1') {
+            status.innerText = johnnyOpen ? "!!! CORTINA ABERTA !!!" : "Cortina Fechada";
+            btn.style.display = johnnyOpen ? "block" : "none";
+        } else {
+            status.innerText = "Sem sinal de movimento";
+            btn.style.display = "none";
+        }
+    }
+
+    function triggerJumpscare(quem) {
+        const overlay = document.getElementById('jumpscare-overlay');
+        const img = document.getElementById('jumpscare-img');
+        img.src = `jumpscare_${quem.toLowerCase()}.jpg`;
+        overlay.style.display = 'block';
+        somSusto.play();
+        setTimeout(() => { location.reload(); }, 2000);
+    }
+
+    function loadSave() { alert("Carregando Noite " + currentNight); startGame(); }
+</script>
+
+</body>
+</html>
+
